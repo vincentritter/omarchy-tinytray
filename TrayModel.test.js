@@ -752,3 +752,83 @@ test("drawer animation closes faster than it opens", () => {
   assert.ok(TrayModel.DRAWER_OPEN_DURATION > TrayModel.DRAWER_CLOSE_DURATION)
   assert.ok(TrayModel.DRAWER_CLOSE_DURATION > 0)
 })
+
+test("hostedWidgetAttentionCount prefers badgeCount, then unreadCount, then notificationCount across service and item", () => {
+  assert.equal(TrayModel.hostedWidgetAttentionCount({ visible: true, service: { badgeCount: 5, unreadCount: 2, notificationCount: 1 } }, null), 5)
+  assert.equal(TrayModel.hostedWidgetAttentionCount({ visible: true, service: { badgeCount: 0, unreadCount: 3, notificationCount: 1 } }, null), 3)
+  assert.equal(TrayModel.hostedWidgetAttentionCount({ visible: true, service: { badgeCount: 0, unreadCount: 0, notificationCount: 4 } }, null), 4)
+  assert.equal(TrayModel.hostedWidgetAttentionCount({ visible: true, badgeCount: 2 }, null), 2)
+  assert.equal(TrayModel.hostedWidgetAttentionCount({ visible: true, unreadCount: 6 }, null), 6)
+  assert.equal(TrayModel.hostedWidgetAttentionCount({ visible: true, notificationCount: 1 }, null), 1)
+  assert.equal(TrayModel.hostedWidgetAttentionCount({ visible: true, service: { unreadCount: -2 }, unreadCount: NaN }, null), 0)
+  assert.equal(TrayModel.hostedWidgetAttentionCount({ visible: true, service: { badgeCount: "3" } }, null), 0)
+  assert.equal(TrayModel.hostedWidgetAttentionCount(null, null), 0)
+})
+
+test("hostedWidgetAttentionCount and hostedWidgetNeedsAttention ignore hidden widgets", () => {
+  const withCount = { visible: false, service: { unreadCount: 4 }, authError: true }
+  const visibleItem = { visible: true, service: { unreadCount: 4 }, needsAttention: true }
+  const hiddenBtn = { visible: false, active: true, useActiveColor: true }
+
+  assert.equal(TrayModel.hostedWidgetAttentionCount(withCount, null), 0)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention(withCount, null), false)
+  assert.equal(TrayModel.hostedWidgetAttentionCount(visibleItem, hiddenBtn), 0)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention(visibleItem, hiddenBtn), false)
+})
+
+test("hostedWidgetNeedsAttention detects counts, active buttons with active color, needsAttention, and authError", () => {
+  assert.equal(TrayModel.hostedWidgetNeedsAttention({ visible: true, service: { unreadCount: 1 } }, null), true)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention({ visible: true }, { visible: true, active: true, useActiveColor: true }), true)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention({ visible: true }, { visible: true, active: true }), true)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention({ visible: true }, { visible: true, active: true, useActiveColor: false }), false)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention({ visible: true }, { visible: true, active: false, useActiveColor: true }), false)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention({ visible: true, needsAttention: true }, null), true)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention({ visible: true, authError: true }, null), true)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention({ visible: true, service: { authError: true } }, null), true)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention({ visible: true, service: { needsAttention: true } }, null), true)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention({ visible: true }, { visible: true }), false)
+  assert.equal(TrayModel.hostedWidgetNeedsAttention(null, { visible: true, active: true }), false)
+})
+
+test("hostedAttentionLabel and attentionBadgeText format counts and cap badges at 99+", () => {
+  assert.equal(TrayModel.hostedAttentionLabel("HEY", 3), "HEY (3)")
+  assert.equal(TrayModel.hostedAttentionLabel("Network", 0), "Network")
+  assert.equal(TrayModel.hostedAttentionLabel("", 3), "")
+
+  assert.equal(TrayModel.attentionBadgeText(0), "")
+  assert.equal(TrayModel.attentionBadgeText(-1), "")
+  assert.equal(TrayModel.attentionBadgeText(1), "1")
+  assert.equal(TrayModel.attentionBadgeText(99), "99")
+  assert.equal(TrayModel.attentionBadgeText(100), "99+")
+  assert.equal(TrayModel.attentionBadgeText(250), "99+")
+})
+
+test("hostedAttentionNames and combinedAttentionNames feed chevronTooltip for apps and hosted widgets", () => {
+  const titles = {
+    "37signals.hey": "HEY",
+    "vincentritter.photon": "Photon",
+    "omarchy.network": "Network"
+  }
+  const hosts = [
+    { widgetId: "37signals.hey", needsAttention: true, attentionCount: 3 },
+    { widgetId: "vincentritter.photon", needsAttention: false, attentionCount: 0 },
+    { widgetId: "omarchy.network", needsAttention: true, attentionCount: 0 }
+  ]
+  const hosted = TrayModel.hostedAttentionNames(hosts, (id) => titles[id] || id)
+  assert.deepEqual(hosted, ["HEY (3)", "Network"])
+
+  const combined = TrayModel.combinedAttentionNames(["Slack"], hosted)
+  assert.deepEqual(combined, ["Slack", "HEY (3)", "Network"])
+  assert.equal(
+    TrayModel.chevronTooltip("Manage Tinytray", combined),
+    "Slack, HEY (3), and Network need attention"
+  )
+  assert.equal(
+    TrayModel.chevronTooltip("Manage Tinytray", TrayModel.combinedAttentionNames([], ["HEY (3)"])),
+    "HEY (3) needs attention"
+  )
+  assert.equal(
+    TrayModel.chevronTooltip("Manage Tinytray", TrayModel.combinedAttentionNames([], [])),
+    "Manage Tinytray"
+  )
+})

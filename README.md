@@ -20,7 +20,7 @@ Enabling Tinytray swaps the built-in tray for it. Audio and Power stay on the ba
 
 ## Use
 
-Hover the chevron to open the drawer. When an app in the drawer needs attention, the chevron turns the bar’s urgent color, its tooltip names the app, and the icon itself shows an urgent dot. These shots use the dot. Click it to host or return bar widgets, and to pin or hide app icons. Hidden icons come back from that same menu.
+Hover the chevron to open the drawer. When an app or hosted widget in the drawer needs attention, the chevron turns the bar’s urgent color, its tooltip names what needs attention, and the icon shows an urgent dot or count badge. These shots use the dot. Click it to host or return bar widgets, and to pin or hide app icons. Hidden icons come back from that same menu.
 
 ![Tinytray manage menu](preview.png)
 

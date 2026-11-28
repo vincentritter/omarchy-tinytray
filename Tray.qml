@@ -62,7 +62,26 @@ BarWidget {
   readonly property var hostedHiddenIds: TrayModel.hostedIdsIn(hostedWidgetIds, pinnedIds, hiddenIds, "hidden")
   readonly property var pinnedItems: bucket("pinned")
   readonly property var drawerItems: bucket("drawer")
-  readonly property var attentionNames: TrayModel.attentionNames(drawerItems, Status.NeedsAttention)
+  property int hostedAttentionRevision: 0
+  readonly property var hostedAttentionNames: {
+    var _rev = hostedAttentionRevision
+    var _cat = widgetCatalog
+    var repeater = dropdownDrawer
+      ? dropdownHostedRepeater
+      : (trayContent.item ? trayContent.item.drawerHostedRepeater : null)
+    if (!repeater) return []
+    var hosts = []
+    var i, item
+    for (i = 0; i < repeater.count; i++) {
+      item = repeater.itemAt(i)
+      if (item) hosts.push(item)
+    }
+    return TrayModel.hostedAttentionNames(hosts, function(id) { return root.widgetTitleFor(id) })
+  }
+  readonly property var attentionNames: TrayModel.combinedAttentionNames(
+    TrayModel.attentionNames(drawerItems, Status.NeedsAttention),
+    hostedAttentionNames
+  )
   readonly property bool drawerNeedsAttention: attentionNames.length > 0
   readonly property string chevronTooltipText: TrayModel.chevronTooltip(
     TrayModel.chevronBaseTooltip(expandOnHover, dropdownDrawer), attentionNames)
@@ -606,6 +625,7 @@ BarWidget {
       id: horizontalTrayRoot
 
       readonly property real measuredDrawerExtent: trayIcons.implicitWidth
+      readonly property var drawerHostedRepeater: horizontalDrawerHostedRepeater
       readonly property int pinnedWidth: pinnedRow.implicitWidth
       readonly property int drawerBlockWidth: root.hasDrawer ? expandIcon.implicitWidth + root.drawerExtent : 0
 
@@ -676,8 +696,11 @@ BarWidget {
             }
 
             Repeater {
+              id: horizontalDrawerHostedRepeater
               model: root.dropdownDrawer ? [] : root.hostedDrawerIds
-              HostedWidget { acceptInput: root.drawerAcceptsInput }
+              onItemAdded: root.hostedAttentionRevision += 1
+              onItemRemoved: root.hostedAttentionRevision += 1
+              HostedWidget { acceptInput: root.drawerAcceptsInput; reportAttention: true }
             }
           }
         }
@@ -708,6 +731,7 @@ BarWidget {
       id: verticalTrayRoot
 
       readonly property real measuredDrawerExtent: trayIcons.implicitHeight
+      readonly property var drawerHostedRepeater: verticalDrawerHostedRepeater
       readonly property int pinnedHeight: pinnedCol.implicitHeight
       readonly property int drawerBlockHeight: root.hasDrawer ? expandIcon.implicitHeight + root.drawerExtent : 0
 
@@ -773,8 +797,11 @@ BarWidget {
             }
 
             Repeater {
+              id: verticalDrawerHostedRepeater
               model: root.dropdownDrawer ? [] : root.hostedDrawerIds
-              HostedWidget { acceptInput: root.drawerAcceptsInput }
+              onItemAdded: root.hostedAttentionRevision += 1
+              onItemRemoved: root.hostedAttentionRevision += 1
+              HostedWidget { acceptInput: root.drawerAcceptsInput; reportAttention: true }
             }
           }
         }
@@ -1429,9 +1456,15 @@ BarWidget {
       id: dropdownHostedRepeater
       property int generation: 0
       model: root.dropdownDrawer ? root.hostedDrawerIds : []
-      onItemAdded: generation += 1
-      onItemRemoved: generation += 1
-      HostedWidget { acceptInput: false }
+      onItemAdded: {
+        generation += 1
+        root.hostedAttentionRevision += 1
+      }
+      onItemRemoved: {
+        generation += 1
+        root.hostedAttentionRevision += 1
+      }
+      HostedWidget { acceptInput: false; reportAttention: true }
     }
   }
 
@@ -1690,6 +1723,13 @@ BarWidget {
     readonly property string btnLabelText: btn && "labelText" in btn ? String(btn.labelText || "") : ""
     readonly property color iconColor: btn && btn.active && btn.useActiveColor ? btn.activeColor : root.foreground
     readonly property string tipText: btn && btn.tooltipText ? String(btn.tooltipText) : widgetTitle
+    readonly property int attentionCount: host ? host.attentionCount : 0
+    readonly property bool needsAttention: !!(host && host.needsAttention)
+    readonly property string badgeText: TrayModel.attentionBadgeText(attentionCount)
+    readonly property color urgentColor: root.bar ? root.bar.urgent : Color.urgent
+    readonly property color badgeTextColor: (root.bar && "background" in root.bar && root.bar.background)
+      ? root.bar.background
+      : ("background" in Color && Color.background ? Color.background : Color.tooltip.background)
 
     visible: !hostHidden
     implicitWidth: !hostHidden ? Math.max(Style.space(30), contentRow.implicitWidth + Style.space(12)) : 0
@@ -1764,6 +1804,46 @@ BarWidget {
         font.family: root.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
+    }
+
+    Rectangle {
+      id: countBadge
+      visible: hostedBtnRoot.badgeText !== ""
+      anchors.top: parent.top
+      anchors.right: parent.right
+      anchors.topMargin: Style.space(1)
+      anchors.rightMargin: Style.space(1)
+      implicitHeight: Math.max(Style.space(12), badgeLabel.implicitHeight + Style.space(2))
+      implicitWidth: Math.max(implicitHeight, badgeLabel.implicitWidth + Style.space(6))
+      width: implicitWidth
+      height: implicitHeight
+      radius: height / 2
+      color: hostedBtnRoot.urgentColor
+
+      Text {
+        id: badgeLabel
+        anchors.centerIn: parent
+        textFormat: Text.PlainText
+        text: hostedBtnRoot.badgeText
+        color: hostedBtnRoot.badgeTextColor
+        font.family: root.fontFamily
+        font.pixelSize: Math.max(8, Math.round(Style.font.caption * 0.85))
+        font.weight: Font.Bold
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+      }
+    }
+
+    Rectangle {
+      visible: hostedBtnRoot.needsAttention && hostedBtnRoot.badgeText === ""
+      width: Style.space(4)
+      height: width
+      radius: width / 2
+      color: hostedBtnRoot.urgentColor
+      anchors.top: parent.top
+      anchors.right: parent.right
+      anchors.topMargin: Style.space(3)
+      anchors.rightMargin: Style.space(3)
     }
 
     MouseArea {
@@ -2174,6 +2254,7 @@ BarWidget {
     required property var modelData
     required property int index
     property bool acceptInput: true
+    property bool reportAttention: false
     property int clickableSyncTries: 0
     property var primaryButton: null
 
@@ -2181,6 +2262,40 @@ BarWidget {
     readonly property string widgetId: String(modelData || "")
     readonly property var barInstance: root.bar
     readonly property string widgetUrl: TrayModel.hostedWidgetUrl(root.omarchyPath, widgetId, root.widgetCatalog)
+    readonly property int attentionCount: {
+      var item = loadedItem
+      var btn = primaryButton
+      if (!item || item.visible === false || (btn && btn.visible === false)) return 0
+      var rawSvc = "service" in item ? item.service : null
+      var svc = rawSvc && typeof rawSvc === "object" ? rawSvc : null
+      var _sb = svc && "badgeCount" in svc ? svc.badgeCount : 0
+      var _su = svc && "unreadCount" in svc ? svc.unreadCount : 0
+      var _sn = svc && "notificationCount" in svc ? svc.notificationCount : 0
+      var _ib = "badgeCount" in item ? item.badgeCount : 0
+      var _iu = "unreadCount" in item ? item.unreadCount : 0
+      var _in = "notificationCount" in item ? item.notificationCount : 0
+      return TrayModel.hostedWidgetAttentionCount(item, btn)
+    }
+    readonly property bool needsAttention: {
+      var item = loadedItem
+      var btn = primaryButton
+      if (!item || item.visible === false || (btn && btn.visible === false)) return false
+      var count = attentionCount
+      var rawSvc = "service" in item ? item.service : null
+      var svc = rawSvc && typeof rawSvc === "object" ? rawSvc : null
+      var _act = btn && "active" in btn ? btn.active : false
+      var _uac = btn && "useActiveColor" in btn ? btn.useActiveColor : true
+      var _ina = "needsAttention" in item ? item.needsAttention : false
+      var _iae = "authError" in item ? item.authError : false
+      var _sna = svc && "needsAttention" in svc ? svc.needsAttention : false
+      var _sae = svc && "authError" in svc ? svc.authError : false
+      return count > 0 || TrayModel.hostedWidgetNeedsAttention(item, btn)
+    }
+
+    onAttentionCountChanged: if (reportAttention) root.hostedAttentionRevision += 1
+    onNeedsAttentionChanged: if (reportAttention) root.hostedAttentionRevision += 1
+    Component.onCompleted: if (reportAttention && needsAttention) root.hostedAttentionRevision += 1
+    Component.onDestruction: if (reportAttention) root.hostedAttentionRevision += 1
 
     implicitWidth: TrayModel.hostedWidgetExtent(extraLoader.item, widgetUrl !== "", root.trayItemExtent, "width")
     implicitHeight: TrayModel.hostedWidgetExtent(extraLoader.item, widgetUrl !== "", root.trayItemExtent, "height")

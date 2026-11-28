@@ -414,6 +414,94 @@ function hoverTransition(hovered, expandOnHover, expanded, dropdownDrawer) {
   return { expanded: next, delay: next ? HOVER_OPEN_DELAY : HOVER_CLOSE_DELAY }
 }
 
+function positiveInt(value) {
+  if (typeof value !== "number" || !isFinite(value)) return 0
+  var n = Math.floor(value)
+  return n > 0 ? n : 0
+}
+
+function readObjectProp(obj, key) {
+  if (!obj || typeof obj !== "object") return undefined
+  return key in obj ? obj[key] : undefined
+}
+
+function hostedWidgetVisible(loadedItem, primaryButton) {
+  if (!loadedItem) return false
+  if (readObjectProp(loadedItem, "visible") === false) return false
+  if (primaryButton && readObjectProp(primaryButton, "visible") === false) return false
+  return true
+}
+
+function hostedWidgetAttentionCount(loadedItem, primaryButton) {
+  if (!hostedWidgetVisible(loadedItem, primaryButton)) return 0
+  var service = readObjectProp(loadedItem, "service")
+  var keys = ["badgeCount", "unreadCount", "notificationCount"]
+  for (var i = 0; i < keys.length; i++) {
+    var fromService = positiveInt(readObjectProp(service, keys[i]))
+    if (fromService > 0) return fromService
+    var fromItem = positiveInt(readObjectProp(loadedItem, keys[i]))
+    if (fromItem > 0) return fromItem
+  }
+  return 0
+}
+
+function hostedWidgetNeedsAttention(loadedItem, primaryButton) {
+  if (!hostedWidgetVisible(loadedItem, primaryButton)) return false
+  if (hostedWidgetAttentionCount(loadedItem, primaryButton) > 0) return true
+  if (primaryButton
+    && readObjectProp(primaryButton, "active") === true
+    && readObjectProp(primaryButton, "useActiveColor") !== false) {
+    return true
+  }
+  if (readObjectProp(loadedItem, "needsAttention") === true) return true
+  if (readObjectProp(loadedItem, "authError") === true) return true
+  var service = readObjectProp(loadedItem, "service")
+  if (readObjectProp(service, "needsAttention") === true) return true
+  if (readObjectProp(service, "authError") === true) return true
+  return false
+}
+
+function hostedAttentionLabel(title, count) {
+  var name = String(title || "").trim()
+  if (!name) return ""
+  var n = positiveInt(count)
+  return n > 0 ? name + " (" + n + ")" : name
+}
+
+function attentionBadgeText(count) {
+  var n = positiveInt(count)
+  if (n <= 0) return ""
+  return n > 99 ? "99+" : String(n)
+}
+
+function hostedAttentionNames(hosts, titleFor) {
+  var names = []
+  if (!hosts) return names
+  for (var i = 0; i < hosts.length; i++) {
+    var host = hosts[i]
+    if (!host || !host.needsAttention) continue
+    var rawTitle = typeof titleFor === "function" ? titleFor(host.widgetId) : (host.title || host.widgetId)
+    var label = hostedAttentionLabel(rawTitle, host.attentionCount)
+    if (label) names.push(label)
+  }
+  return names
+}
+
+function combinedAttentionNames(appNames, hostedNames) {
+  var names = []
+  if (appNames) {
+    for (var i = 0; i < appNames.length; i++) {
+      if (appNames[i]) names.push(String(appNames[i]))
+    }
+  }
+  if (hostedNames) {
+    for (var j = 0; j < hostedNames.length; j++) {
+      if (hostedNames[j]) names.push(String(hostedNames[j]))
+    }
+  }
+  return names
+}
+
 function attentionNames(items, needsAttention) {
   var names = []
   if (!items) return names
@@ -516,6 +604,12 @@ if (typeof module !== "undefined") {
     DRAWER_CLOSE_DURATION: DRAWER_CLOSE_DURATION,
     drawerAnimationDuration: drawerAnimationDuration,
     hoverTransition: hoverTransition,
+    hostedWidgetAttentionCount: hostedWidgetAttentionCount,
+    hostedWidgetNeedsAttention: hostedWidgetNeedsAttention,
+    hostedAttentionLabel: hostedAttentionLabel,
+    attentionBadgeText: attentionBadgeText,
+    hostedAttentionNames: hostedAttentionNames,
+    combinedAttentionNames: combinedAttentionNames,
     attentionNames: attentionNames,
     chevronBaseTooltip: chevronBaseTooltip,
     chevronTooltip: chevronTooltip,
