@@ -1435,13 +1435,70 @@ BarWidget {
     }
   }
 
+  property Item dropdownTooltipTarget: null
+  property string dropdownTooltipText: ""
+  property bool dropdownTooltipShown: false
+  property int dropdownTooltipRequest: 0
+
+  function clearDropdownTooltip() {
+    dropdownTooltipTimer.stop()
+    dropdownTooltipShown = false
+    dropdownTooltipTarget = null
+    dropdownTooltipText = ""
+  }
+
+  function showDropdownTooltip(target, text) {
+    var warm = dropdownTooltipShown || dropdownTooltipWarmTimer.running
+    clearDropdownTooltip()
+    if (!dropdownOpen || !target || !text) {
+      dropdownTooltipRequest += 1
+      return
+    }
+    var req = dropdownTooltipRequest + 1
+    dropdownTooltipRequest = req
+    Qt.callLater(function() {
+      if (req !== root.dropdownTooltipRequest || !root.dropdownOpen) return
+      root.dropdownTooltipTarget = target
+      root.dropdownTooltipText = String(text)
+      if (warm) root.dropdownTooltipShown = true
+      else dropdownTooltipTimer.restart()
+    })
+  }
+
+  function hideDropdownTooltip(target) {
+    if (target && dropdownTooltipTarget && dropdownTooltipTarget !== target) return
+    dropdownTooltipRequest += 1
+    if (dropdownTooltipShown) dropdownTooltipWarmTimer.restart()
+    clearDropdownTooltip()
+  }
+
+  Timer {
+    id: dropdownTooltipTimer
+    interval: 400
+    onTriggered: {
+      if (root.dropdownOpen && root.dropdownTooltipTarget && root.dropdownTooltipText !== "") {
+        root.dropdownTooltipShown = true
+      } else {
+        root.clearDropdownTooltip()
+      }
+    }
+  }
+
+  Timer {
+    id: dropdownTooltipWarmTimer
+    interval: 400
+  }
+
   PopupCard {
     id: dropdownPopup
     anchorItem: root.chevronAnchor || root
     owner: root
     bar: root.bar
     open: root.dropdownOpen
-    onOpenChanged: if (open && dropdownFlick) dropdownFlick.contentY = 0
+    onOpenChanged: {
+      if (!open) root.clearDropdownTooltip()
+      else if (dropdownFlick) dropdownFlick.contentY = 0
+    }
     padding: Style.space(8)
     borderColor: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.45)
     readonly property real horizontalContentInset: padding * 2 + Border.left(borderSpec) + Border.right(borderSpec)
@@ -1539,6 +1596,80 @@ BarWidget {
             }
           }
         }
+      }
+    }
+  }
+
+  PopupWindow {
+    id: dropdownTooltipWindow
+
+    visible: root.dropdownOpen
+      && dropdownPopup.visible
+      && root.dropdownTooltipShown
+      && root.dropdownTooltipTarget !== null
+      && root.dropdownTooltipText !== ""
+    color: "transparent"
+    mask: Region {}
+    implicitWidth: Math.ceil(dropdownTooltipBubble.implicitWidth)
+    implicitHeight: Math.ceil(dropdownTooltipBubble.implicitHeight)
+
+    readonly property bool scaleReady: visible
+      && (dropdownPopup.devicePixelRatio > 0
+        ? Math.round(devicePixelRatio * 120) === Math.round(dropdownPopup.devicePixelRatio * 120)
+        : true)
+    property bool revealed: false
+
+    onVisibleChanged: if (!visible) revealed = false
+    onScaleReadyChanged: if (scaleReady) Qt.callLater(function() {
+      if (dropdownTooltipWindow.scaleReady) dropdownTooltipWindow.revealed = true
+    })
+
+    anchor {
+      id: dropdownTooltipAnchor
+      window: dropdownPopup
+      adjustment: PopupAdjustment.Slide
+      edges: Edges.Top | Edges.Left
+      gravity: Edges.Bottom | Edges.Right
+      rect.width: 1
+      rect.height: 1
+
+      onAnchoring: {
+        var target = root.dropdownTooltipTarget
+        if (!target) return
+        var popupWidth = dropdownTooltipWindow.implicitWidth
+        var localX = target.width / 2 - popupWidth / 2
+        var localY = target.height + Style.space(6)
+        var point = target.mapToItem(null, localX, localY)
+        var y = point.y
+        if (root.drawerItems.length === 0) {
+          y = Math.max(y, dropdownPopup.height + Style.space(6))
+        }
+        dropdownTooltipAnchor.rect.x = Math.round(point.x)
+        dropdownTooltipAnchor.rect.y = Math.round(y)
+      }
+    }
+
+    BorderSurface {
+      id: dropdownTooltipBubble
+      opacity: dropdownTooltipWindow.revealed ? 1 : 0
+      implicitWidth: dropdownTooltipLabel.implicitWidth + Style.spacing.controlPaddingX * 2
+        + Border.left(borderSpec) + Border.right(borderSpec)
+      implicitHeight: dropdownTooltipLabel.implicitHeight + Style.spacing.controlPaddingY * 2
+        + Border.top(borderSpec) + Border.bottom(borderSpec)
+      color: Color.tooltip.background
+      borderSpec: Border.surfaceSpec("tooltip", "border", Color.tooltip.border, Math.max(1, Style.normalBorderWidth))
+      radius: Style.cornerRadius
+
+      Text {
+        id: dropdownTooltipLabel
+        textFormat: Text.PlainText
+        anchors.centerIn: parent
+        text: root.dropdownTooltipText
+        color: Color.tooltip.text
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
       }
     }
   }
@@ -1641,7 +1772,10 @@ BarWidget {
       hoverEnabled: true
       acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
       cursorShape: Qt.PointingHandCursor
+      onEntered: root.showDropdownTooltip(hostedBtnRoot, hostedBtnRoot.tipText)
+      onExited: root.hideDropdownTooltip(hostedBtnRoot)
       onClicked: function(mouse) {
+        root.clearDropdownTooltip()
         if (hostedBtnRoot.host) hostedBtnRoot.host.activateProxy(mouse.button)
       }
       onWheel: function(wheel) {
@@ -1651,10 +1785,10 @@ BarWidget {
       }
     }
 
-    PanelToolTip {
-      visible: btnMouse.containsMouse && hostedBtnRoot.tipText !== ""
-      text: hostedBtnRoot.tipText
-      fontFamily: root.fontFamily
+    onTipTextChanged: {
+      if (btnMouse.containsMouse && root.dropdownTooltipTarget === hostedBtnRoot) {
+        root.dropdownTooltipText = hostedBtnRoot.tipText
+      }
     }
   }
 
