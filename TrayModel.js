@@ -74,6 +74,38 @@ function setDescendantClickable(node, on) {
   return count
 }
 
+function firstDescendantClickable(node) {
+  if (!node) return null
+  if (typeof node.triggerPress === "function") return node
+  var kids = node.children
+  if (!kids || !kids.length) return null
+  for (var i = 0; i < kids.length; i++) {
+    var found = firstDescendantClickable(kids[i])
+    if (found) return found
+  }
+  return null
+}
+
+function hostedWidgetExtent(item, hasUrl, fallbackExtent, axis) {
+  if (item) {
+    if (item.visible === false) return 0
+    var raw = axis === "height" ? item.implicitHeight : item.implicitWidth
+    var size = Number(raw)
+    return isFinite(size) && size > 0 ? size : 0
+  }
+  return hasUrl ? (Number(fallbackExtent) || 0) : 0
+}
+
+function drawerExtentFromContent(dropdownDrawer, measuredExtent, fallbackCount, itemExtent, itemGap) {
+  if (dropdownDrawer) return 0
+  if (typeof measuredExtent === "number" && isFinite(measuredExtent)) {
+    return Math.max(0, Math.ceil(measuredExtent))
+  }
+  var count = Number(fallbackCount) || 0
+  if (count <= 0) return 0
+  return count * (Number(itemExtent) || 0) + (count - 1) * (Number(itemGap) || 0)
+}
+
 function defaultExtraWidgetIds() {
   return ["omarchy.bluetooth", "omarchy.network", "omarchy.monitor"]
 }
@@ -256,9 +288,10 @@ function hostedWidgetUrl(omarchyPath, id, catalog) {
   return "file://" + base + "/shell/plugins/panels/" + name + "/Panel.qml"
 }
 
-function hostedPanelIsOpen(bar) {
+function hostedPanelIsOpen(bar, trayOwner, trayMenuOpen) {
   if (!bar || !bar.activePopout) return false
   if (bar.foreignPopoutMarker && bar.activePopout === bar.foreignPopoutMarker) return false
+  if (trayOwner && bar.activePopout === trayOwner) return !!trayMenuOpen
   return true
 }
 
@@ -336,6 +369,30 @@ function expandOnHoverFromSettings(settings) {
   return !(settings && settings.expandOnHover === false)
 }
 
+function monochromeIconsFromSettings(settings) {
+  return !!(settings && settings.monochromeIcons === true)
+}
+
+function dropdownDrawerFromSettings(settings) {
+  return !!(settings && settings.dropdownDrawer === true)
+}
+
+function iconEffectMode(symbolic, monochrome) {
+  if (symbolic) return "tint"
+  if (monochrome) return "desaturate"
+  return "none"
+}
+
+function chevronOpenRotationDelta(chevronId, vertical, barPosition, dropdownDrawer) {
+  if (chevronShape(chevronId) === "dot") return 0
+  if (!dropdownDrawer) return 180
+  var pos = String(barPosition || "")
+  if (pos === "bottom") return 90
+  if (pos === "left") return 90
+  if (pos === "right") return -90
+  return vertical ? 90 : -90
+}
+
 function expandedAfterHover(hovered, expandOnHover, expanded) {
   if (!hovered) return false
   return !!(expandOnHover || expanded)
@@ -343,8 +400,15 @@ function expandedAfterHover(hovered, expandOnHover, expanded) {
 
 var HOVER_OPEN_DELAY = 180
 var HOVER_CLOSE_DELAY = 300
+var DRAWER_OPEN_DURATION = 240
+var DRAWER_CLOSE_DURATION = 160
 
-function hoverTransition(hovered, expandOnHover, expanded) {
+function drawerAnimationDuration(opening) {
+  return opening ? DRAWER_OPEN_DURATION : DRAWER_CLOSE_DURATION
+}
+
+function hoverTransition(hovered, expandOnHover, expanded, dropdownDrawer) {
+  if (dropdownDrawer) return null
   var next = expandedAfterHover(hovered, expandOnHover, expanded)
   if (next === !!expanded) return null
   return { expanded: next, delay: next ? HOVER_OPEN_DELAY : HOVER_CLOSE_DELAY }
@@ -359,6 +423,11 @@ function attentionNames(items, needsAttention) {
   return names
 }
 
+function chevronBaseTooltip(expandOnHover, dropdownDrawer) {
+  if (dropdownDrawer || !expandOnHover) return "Open Tinytray. Right-click to manage."
+  return "Manage Tinytray"
+}
+
 function chevronTooltip(base, names) {
   if (!names || names.length === 0) return base
   if (names.length === 1) return names[0] + " needs attention"
@@ -366,12 +435,23 @@ function chevronTooltip(base, names) {
   return names.slice(0, -1).join(", ") + ", and " + names[names.length - 1] + " need attention"
 }
 
-function chevronClickAction(button, expandOnHover) {
+function chevronClickAction(button, expandOnHover, dropdownDrawer) {
   var left = 1
   var right = 2
   if (button === right) return "manage"
   if (button !== left) return ""
+  if (dropdownDrawer) return "dropdown"
   return expandOnHover ? "manage" : "drawer"
+}
+
+function dropdownAppClickAction(button, onlyMenu) {
+  var left = 1
+  var right = 2
+  var middle = 4
+  if (button === right) return "menu"
+  if (button === middle) return "secondary"
+  if (button !== left) return ""
+  return onlyMenu ? "menu" : "activate"
 }
 
 function mergeSettings(settings, moduleName, values) {
@@ -398,6 +478,9 @@ if (typeof module !== "undefined") {
     ownedByOmarchy: ownedByOmarchy,
     drawerAcceptsInput: drawerAcceptsInput,
     setDescendantClickable: setDescendantClickable,
+    firstDescendantClickable: firstDescendantClickable,
+    hostedWidgetExtent: hostedWidgetExtent,
+    drawerExtentFromContent: drawerExtentFromContent,
     hostedWidgetUrl: hostedWidgetUrl,
     hostedPanelIsOpen: hostedPanelIsOpen,
     extraWidgetIdsFromSettings: extraWidgetIdsFromSettings,
@@ -420,12 +503,21 @@ if (typeof module !== "undefined") {
     chevronShape: chevronShape,
     chevronIdFromSettings: chevronIdFromSettings,
     expandOnHoverFromSettings: expandOnHoverFromSettings,
+    monochromeIconsFromSettings: monochromeIconsFromSettings,
+    dropdownDrawerFromSettings: dropdownDrawerFromSettings,
+    iconEffectMode: iconEffectMode,
+    chevronOpenRotationDelta: chevronOpenRotationDelta,
     expandedAfterHover: expandedAfterHover,
     chevronClickAction: chevronClickAction,
+    dropdownAppClickAction: dropdownAppClickAction,
     HOVER_OPEN_DELAY: HOVER_OPEN_DELAY,
     HOVER_CLOSE_DELAY: HOVER_CLOSE_DELAY,
+    DRAWER_OPEN_DURATION: DRAWER_OPEN_DURATION,
+    DRAWER_CLOSE_DURATION: DRAWER_CLOSE_DURATION,
+    drawerAnimationDuration: drawerAnimationDuration,
     hoverTransition: hoverTransition,
     attentionNames: attentionNames,
+    chevronBaseTooltip: chevronBaseTooltip,
     chevronTooltip: chevronTooltip,
     mergeSettings: mergeSettings
   }

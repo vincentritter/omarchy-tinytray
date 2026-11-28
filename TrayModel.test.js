@@ -414,6 +414,8 @@ test("restore strips Tinytray keys off omarchy.tray", () => {
       extraWidgets: ["omarchy.bluetooth"],
       chevron: "dot",
       expandOnHover: false,
+      monochromeIcons: true,
+      dropdownDrawer: true,
       hidden: [],
       pinned: [],
       showPercentage: false
@@ -653,4 +655,100 @@ test("mergeSettings deletes keys set to undefined", () => {
   )
   assert.equal("chevron" in merged, false)
   assert.deepEqual(merged.pinned, ["a"])
+})
+
+test("hosted panel open ignores Tinytray manage popup while keeping tray menus open", () => {
+  const foreign = { foreign: true }
+  const owner = { id: "tinytray" }
+  const hosted = { id: "bluetooth" }
+  assert.equal(TrayModel.hostedPanelIsOpen({ activePopout: owner, foreignPopoutMarker: foreign }, owner, false), false)
+  assert.equal(TrayModel.hostedPanelIsOpen({ activePopout: owner, foreignPopoutMarker: foreign }, owner, true), true)
+  assert.equal(TrayModel.hostedPanelIsOpen({ activePopout: hosted, foreignPopoutMarker: foreign }, owner, false), true)
+  assert.equal(TrayModel.hostedPanelIsOpen({ activePopout: foreign, foreignPopoutMarker: foreign }, owner, true), false)
+})
+
+test("firstDescendantClickable finds the first nested pressable widget button", () => {
+  const nested = button()
+  const tree = { children: [{ children: [] }, { children: [nested] }] }
+  assert.equal(TrayModel.firstDescendantClickable(tree), nested)
+  assert.equal(TrayModel.firstDescendantClickable({ children: [{ children: [] }] }), null)
+  assert.equal(TrayModel.firstDescendantClickable(null), null)
+})
+
+test("hostedWidgetExtent collapses hidden loaded widgets and respects real dimensions", () => {
+  assert.equal(TrayModel.hostedWidgetExtent({ visible: true, implicitWidth: 54 }, true, 27, "width"), 54)
+  assert.equal(TrayModel.hostedWidgetExtent({ visible: false, implicitWidth: 54 }, true, 27, "width"), 0)
+  assert.equal(TrayModel.hostedWidgetExtent({ visible: true, implicitHeight: 36 }, true, 27, "height"), 36)
+  assert.equal(TrayModel.hostedWidgetExtent(null, true, 27, "width"), 27)
+  assert.equal(TrayModel.hostedWidgetExtent(null, false, 27, "width"), 0)
+})
+
+test("drawerExtentFromContent collapses in dropdown mode and uses measured content otherwise", () => {
+  assert.equal(TrayModel.drawerExtentFromContent(true, 108, 4, 27, 0), 0)
+  assert.equal(TrayModel.drawerExtentFromContent(false, 108.2, 4, 27, 0), 109)
+  assert.equal(TrayModel.drawerExtentFromContent(false, 0, 2, 27, 0), 0)
+  assert.equal(TrayModel.drawerExtentFromContent(false, null, 3, 27, 2), 85)
+})
+
+test("monochrome icons and dropdown drawer default off unless explicitly enabled", () => {
+  assert.equal(TrayModel.monochromeIconsFromSettings({}), false)
+  assert.equal(TrayModel.monochromeIconsFromSettings(null), false)
+  assert.equal(TrayModel.monochromeIconsFromSettings({ monochromeIcons: "true" }), false)
+  assert.equal(TrayModel.monochromeIconsFromSettings({ monochromeIcons: true }), true)
+
+  assert.equal(TrayModel.dropdownDrawerFromSettings({}), false)
+  assert.equal(TrayModel.dropdownDrawerFromSettings(null), false)
+  assert.equal(TrayModel.dropdownDrawerFromSettings({ dropdownDrawer: "true" }), false)
+  assert.equal(TrayModel.dropdownDrawerFromSettings({ dropdownDrawer: true }), true)
+})
+
+test("iconEffectMode tints symbolic icons, desaturates monochrome color icons, and leaves color icons alone", () => {
+  assert.equal(TrayModel.iconEffectMode(true, false), "tint")
+  assert.equal(TrayModel.iconEffectMode(true, true), "tint")
+  assert.equal(TrayModel.iconEffectMode(false, true), "desaturate")
+  assert.equal(TrayModel.iconEffectMode(false, false), "none")
+})
+
+test("directional chevrons flip for bar drawer and point toward dropdown on every bar edge", () => {
+  assert.equal(TrayModel.chevronOpenRotationDelta("dot", false, "top", false), 0)
+  assert.equal(TrayModel.chevronOpenRotationDelta("dot", false, "top", true), 0)
+  assert.equal(TrayModel.chevronOpenRotationDelta("chevron", false, "top", false), 180)
+  assert.equal(TrayModel.chevronOpenRotationDelta("caret", true, "left", false), 180)
+  assert.equal(TrayModel.chevronOpenRotationDelta("chevron", false, "top", true), -90)
+  assert.equal(TrayModel.chevronOpenRotationDelta("chevron", false, "bottom", true), 90)
+  assert.equal(TrayModel.chevronOpenRotationDelta("chevron", true, "left", true), 90)
+  assert.equal(TrayModel.chevronOpenRotationDelta("chevron", true, "right", true), -90)
+})
+
+test("dropdown mode routes left-click to dropdown, right-click to manage, and ignores bar hover", () => {
+  const left = 1
+  const right = 2
+  const middle = 4
+  assert.equal(TrayModel.chevronClickAction(left, true, true), "dropdown")
+  assert.equal(TrayModel.chevronClickAction(left, false, true), "dropdown")
+  assert.equal(TrayModel.chevronClickAction(right, true, true), "manage")
+  assert.equal(TrayModel.chevronClickAction(middle, true, true), "")
+  assert.equal(TrayModel.hoverTransition(true, true, false, true), null)
+  assert.equal(TrayModel.hoverTransition(false, true, true, true), null)
+  assert.equal(TrayModel.chevronBaseTooltip(true, true), "Open Tinytray. Right-click to manage.")
+  assert.equal(TrayModel.chevronBaseTooltip(true, false), "Manage Tinytray")
+  assert.equal(TrayModel.chevronBaseTooltip(false, false), "Open Tinytray. Right-click to manage.")
+})
+
+test("dropdown app row clicks activate normal apps, open menu for menu-only or right-click, and secondary-activate on middle", () => {
+  const left = 1
+  const right = 2
+  const middle = 4
+  assert.equal(TrayModel.dropdownAppClickAction(left, false), "activate")
+  assert.equal(TrayModel.dropdownAppClickAction(left, true), "menu")
+  assert.equal(TrayModel.dropdownAppClickAction(right, false), "menu")
+  assert.equal(TrayModel.dropdownAppClickAction(middle, false), "secondary")
+  assert.equal(TrayModel.dropdownAppClickAction(8, false), "")
+})
+
+test("drawer animation closes faster than it opens", () => {
+  assert.equal(TrayModel.drawerAnimationDuration(true), TrayModel.DRAWER_OPEN_DURATION)
+  assert.equal(TrayModel.drawerAnimationDuration(false), TrayModel.DRAWER_CLOSE_DURATION)
+  assert.ok(TrayModel.DRAWER_OPEN_DURATION > TrayModel.DRAWER_CLOSE_DURATION)
+  assert.ok(TrayModel.DRAWER_CLOSE_DURATION > 0)
 })

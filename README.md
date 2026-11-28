@@ -20,7 +20,7 @@ Enabling Tinytray swaps the built-in tray for it. Audio and Power stay on the ba
 
 ## Use
 
-Hover the chevron to open the drawer. When an app in the drawer needs attention, the chevron turns the bar’s urgent color and its tooltip names the app. These shots use the dot. Click it to host or return bar widgets, and to pin or hide app icons. Hidden icons come back from that same menu.
+Hover the chevron to open the drawer. When an app in the drawer needs attention, the chevron turns the bar’s urgent color, its tooltip names the app, and the icon itself shows an urgent dot. These shots use the dot. Click it to host or return bar widgets, and to pin or hide app icons. Hidden icons come back from that same menu.
 
 ![Tinytray manage menu](preview.png)
 
@@ -28,7 +28,7 @@ The menu lists widgets on this side of the bar, and installed widgets that are n
 
 LocalSend is left out. Its tray item has no state, its click does nothing, and it picks a new id every launch, so hiding it by hand would not stick. Dropbox’s native tray icon is hidden while the Omarchy Dropbox widget is on the bar or in the drawer, so you do not get two Dropbox marks.
 
-The gear opens settings, including which chevron to show. Turn off **Expand on hover** if the drawer should stay shut until you ask for it. Then a click on the chevron opens the drawer, a right-click opens the menu, and moving the pointer away closes the drawer.
+The gear opens settings, including which chevron to show. Turn on **Open as dropdown** to open hosted widgets and drawer apps in a minimal dropdown instead of sliding out on the bar. In bar-drawer mode, turn off **Expand on hover** if the drawer should stay shut until you click the chevron (right-click opens the menu, and moving the pointer away closes the drawer). Turn on **Monochrome app icons** to desaturate full-color app icons to match the bar.
 
 ![Tinytray settings](screenshots/settings.png)
 

@@ -15,11 +15,14 @@ BarWidget {
 
   property bool expanded: false
   property bool managePopupOpen: false
+  property bool dropdownOpen: false
   property bool settingsOpen: false
   property bool pendingSettingsOpen: false
   property bool trayMenuOpen: false
+  property bool trayMenuFromDropdown: false
   property var activeTrayItem: null
   property var activeTrayAnchor: null
+  property Item chevronAnchor: null
   readonly property color foreground: bar ? bar.foreground : Color.foreground
   readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
@@ -34,6 +37,8 @@ BarWidget {
     : (bar ? bar.barForeground : Color.foreground)
   readonly property var chevronChoices: TrayModel.chevronOptions()
   readonly property bool expandOnHover: TrayModel.expandOnHoverFromSettings(settings)
+  readonly property bool monochromeIcons: TrayModel.monochromeIconsFromSettings(settings)
+  readonly property bool dropdownDrawer: TrayModel.dropdownDrawerFromSettings(settings)
   readonly property var defaultExtraWidgets: TrayModel.defaultExtraWidgetIds()
   property var extraWidgetOverride: null
   readonly property var extraWidgetIds: extraWidgetOverride !== null
@@ -60,7 +65,7 @@ BarWidget {
   readonly property var attentionNames: TrayModel.attentionNames(drawerItems, Status.NeedsAttention)
   readonly property bool drawerNeedsAttention: attentionNames.length > 0
   readonly property string chevronTooltipText: TrayModel.chevronTooltip(
-    expandOnHover ? "Manage Tinytray" : "Open Tinytray. Right-click to manage.", attentionNames)
+    TrayModel.chevronBaseTooltip(expandOnHover, dropdownDrawer), attentionNames)
   readonly property var allItems: bucket("all")
   readonly property var manageItems: allItems
   readonly property bool hasDrawer: allItems.length > 0 || hostedWidgetIds.length > 0
@@ -70,13 +75,19 @@ BarWidget {
   readonly property int trayItemExtent: Style.bar.iconSlot
   readonly property int trayItemGap: 0
   readonly property int trayJoinGap: 0
-  readonly property int drawerExtent: drawerCount > 0 ? drawerCount * trayItemExtent + (drawerCount - 1) * trayItemGap : 0
-  // Match Waybar's group/tray-expander drawer transition-duration.
-  readonly property int animationDuration: 600
-  readonly property bool hostedPanelOpen: TrayModel.hostedPanelIsOpen(root.bar)
-  readonly property bool drawerAcceptsInput: TrayModel.drawerAcceptsInput(expanded, hostedPanelOpen)
-  property real revealProgress: (expanded || hostedPanelOpen) ? 1 : 0
+  readonly property var measuredDrawerExtent: trayContent.item ? trayContent.item.measuredDrawerExtent : null
+  readonly property int drawerExtent: TrayModel.drawerExtentFromContent(
+    dropdownDrawer, measuredDrawerExtent, drawerCount, trayItemExtent, trayItemGap)
+  readonly property bool hostedPanelOpen: TrayModel.hostedPanelIsOpen(root.bar, root, root.trayMenuOpen)
+  readonly property bool drawerAcceptsInput: !dropdownDrawer && TrayModel.drawerAcceptsInput(expanded, hostedPanelOpen)
+  property real revealProgress: (!dropdownDrawer && (expanded || hostedPanelOpen)) ? 1 : 0
   readonly property real revealExtent: drawerExtent * revealProgress
+  property real chevronOpenProgress: (dropdownDrawer
+    ? (dropdownOpen || (trayMenuOpen && trayMenuFromDropdown))
+    : (expanded || hostedPanelOpen)) ? 1 : 0
+  readonly property real chevronOpenDelta: TrayModel.chevronOpenRotationDelta(
+    chevronId, root.vertical, root.bar ? root.bar.position : "top", dropdownDrawer)
+  readonly property real chevronRotation: (root.vertical ? 90 : 0) + chevronOpenDelta * chevronOpenProgress
 
   // Submenu drill-down state. QsMenuEntry.display() renders a *platform* menu,
   // which Quickshell refuses unless the shell root sets `//@ pragma
@@ -122,6 +133,7 @@ BarWidget {
   function resetTrayMenu() {
     menuLevelSettling = false
     menuLevelSettleTimer.stop()
+    trayMenuFromDropdown = false
     // Flickable keeps its offset across a model swap whenever the new content
     // is still tall enough to hold it, so a menu dismissed while scrolled
     // would otherwise reopen part-way down with its first entries off screen.
@@ -156,24 +168,47 @@ BarWidget {
 
   function close() {
     managePopupOpen = false
+    dropdownOpen = false
     trayMenuOpen = false
   }
 
-  function openTrayMenu(item, anchorItem, mouse) {
-    if (!item || !item.menu) {
-      var point = anchorItem.QsWindow.contentItem.mapFromItem(anchorItem, mouse.x, mouse.y)
-      item.display(anchorItem.QsWindow.window, point.x, point.y)
+  function openTrayMenu(item, anchorItem, mouse, fromDropdown) {
+    if (!item) return
+    if (!item.menu) {
+      if (anchorItem && anchorItem.QsWindow && anchorItem.QsWindow.contentItem && mouse) {
+        var point = anchorItem.QsWindow.contentItem.mapFromItem(anchorItem, mouse.x, mouse.y)
+        item.display(anchorItem.QsWindow.window, point.x, point.y)
+      }
       return
     }
 
+    managePopupOpen = false
+    dropdownOpen = false
     // Reset before switching items: trayMenuOpener.menu binds to
     // activeTrayItem.menu, so assigning a new item invalidates the old root's
     // children immediately, before any nested opener referencing them would
     // otherwise get torn down.
     resetTrayMenu()
+    trayMenuFromDropdown = !!fromDropdown
     activeTrayItem = item
     activeTrayAnchor = anchorItem
     trayMenuOpen = true
+  }
+
+  function openTrayMenuFromDropdown(item, rowAnchor, mouse) {
+    if (!item) return
+    var barAnchor = root.chevronAnchor || root
+    if (!item.menu) {
+      dropdownOpen = false
+      openTrayMenu(item, barAnchor, { x: barAnchor.width / 2, y: barAnchor.height / 2 }, false)
+      return
+    }
+    openTrayMenu(item, barAnchor, mouse, true)
+  }
+
+  function returnToDropdown() {
+    trayMenuOpen = false
+    dropdownOpen = true
   }
 
   function trayIconSource(icon) {
@@ -247,17 +282,36 @@ BarWidget {
     persistTrayState(pinnedIds.slice(), hiddenIds.slice(), extraWidgetIds, { expandOnHover: !!on })
   }
 
+  function persistMonochromeIcons(on) {
+    persistTrayState(pinnedIds.slice(), hiddenIds.slice(), extraWidgetIds, { monochromeIcons: !!on })
+  }
+
+  function persistDropdownDrawer(on) {
+    var next = !!on
+    hoverTimer.stop()
+    if (next) expanded = false
+    else dropdownOpen = false
+    persistTrayState(pinnedIds.slice(), hiddenIds.slice(), extraWidgetIds, { dropdownDrawer: next })
+  }
+
   function chevronPressed(button) {
-    var action = TrayModel.chevronClickAction(button, root.expandOnHover)
-    if (action === "manage") root.managePopupOpen = !root.managePopupOpen
-    else if (action === "drawer") {
+    var action = TrayModel.chevronClickAction(button, root.expandOnHover, root.dropdownDrawer)
+    if (action === "manage") {
+      root.dropdownOpen = false
+      root.trayMenuOpen = false
+      root.managePopupOpen = !root.managePopupOpen
+    } else if (action === "dropdown") {
+      root.managePopupOpen = false
+      root.trayMenuOpen = false
+      root.dropdownOpen = !root.dropdownOpen
+    } else if (action === "drawer") {
       hoverTimer.stop()
       root.expanded = !root.expanded
     }
   }
 
   function drawerHoverChanged(hovered) {
-    var change = TrayModel.hoverTransition(hovered, root.expandOnHover, root.expanded)
+    var change = TrayModel.hoverTransition(hovered, root.expandOnHover, root.expanded, root.dropdownDrawer)
     if (!change) {
       hoverTimer.stop()
       return
@@ -446,7 +500,7 @@ BarWidget {
       property: "angle"
       from: 0
       to: 90
-      duration: 130
+      duration: Style.duration(130)
       easing.type: Easing.InQuad
     }
     ScriptAction {
@@ -461,13 +515,27 @@ BarWidget {
       property: "angle"
       from: -90
       to: 0
-      duration: 170
+      duration: Style.duration(170)
       easing.type: Easing.OutQuad
     }
   }
 
   Behavior on revealProgress {
-    NumberAnimation { duration: root.animationDuration; easing.type: Easing.OutCubic }
+    id: revealBehavior
+    NumberAnimation {
+      duration: Style.duration(TrayModel.drawerAnimationDuration(revealBehavior.targetValue > 0))
+      easing.type: Easing.Bezier
+      easing.bezierCurve: Style.easeOut
+    }
+  }
+
+  Behavior on chevronOpenProgress {
+    id: chevronBehavior
+    NumberAnimation {
+      duration: Style.duration(TrayModel.drawerAnimationDuration(chevronBehavior.targetValue > 0))
+      easing.type: Easing.Bezier
+      easing.bezierCurve: Style.easeOut
+    }
   }
 
   Component {
@@ -498,22 +566,29 @@ BarWidget {
   Component {
     id: caretMark
 
-    Shape {
-      id: caret
-      width: Math.round(Style.bar.iconSize * 0.6)
+    Rectangle {
+      width: Style.bar.iconSize
       height: Style.bar.iconSize
-      rotation: root.vertical ? 90 : 0
-      preferredRendererType: Shape.CurveRenderer
+      color: "transparent"
 
-      ShapePath {
-        fillColor: root.chevronColor
-        strokeColor: "transparent"
-        strokeWidth: 0
-        startX: caret.width
-        startY: 0
-        PathLine { x: 0; y: caret.height / 2 }
-        PathLine { x: caret.width; y: caret.height }
-        PathLine { x: caret.width; y: 0 }
+      Shape {
+        id: caret
+        anchors.centerIn: parent
+        width: Math.round(parent.width * 0.50)
+        height: Math.round(parent.height * 0.82)
+        rotation: root.chevronRotation
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+          fillColor: root.chevronColor
+          strokeColor: "transparent"
+          strokeWidth: 0
+          startX: caret.width
+          startY: 0
+          PathLine { x: 0; y: caret.height / 2 }
+          PathLine { x: caret.width; y: caret.height }
+          PathLine { x: caret.width; y: 0 }
+        }
       }
     }
   }
@@ -530,6 +605,7 @@ BarWidget {
     Item {
       id: horizontalTrayRoot
 
+      readonly property real measuredDrawerExtent: trayIcons.implicitWidth
       readonly property int pinnedWidth: pinnedRow.implicitWidth
       readonly property int drawerBlockWidth: root.hasDrawer ? expandIcon.implicitWidth + root.drawerExtent : 0
 
@@ -570,9 +646,12 @@ BarWidget {
           x: root.drawerExtent - root.revealExtent
           text: root.chevronGlyph
           iconComponent: root.chevronMark
+          textRotation: root.chevronRotation
           active: root.drawerNeedsAttention
           tooltipText: root.chevronTooltipText
           onPressed: function(button) { root.chevronPressed(button) }
+          Component.onCompleted: root.chevronAnchor = expandIcon
+          Component.onDestruction: if (root.chevronAnchor === expandIcon) root.chevronAnchor = null
         }
 
         Item {
@@ -588,15 +667,16 @@ BarWidget {
             x: root.drawerExtent - root.revealExtent
             anchors.verticalCenter: parent.verticalCenter
             spacing: root.trayItemGap
+            opacity: root.revealProgress
             layer.enabled: true
 
             Repeater {
-              model: root.drawerItems
+              model: root.dropdownDrawer ? [] : root.drawerItems
               TrayItem { acceptInput: root.drawerAcceptsInput }
             }
 
             Repeater {
-              model: root.hostedDrawerIds
+              model: root.dropdownDrawer ? [] : root.hostedDrawerIds
               HostedWidget { acceptInput: root.drawerAcceptsInput }
             }
           }
@@ -627,6 +707,7 @@ BarWidget {
     Item {
       id: verticalTrayRoot
 
+      readonly property real measuredDrawerExtent: trayIcons.implicitHeight
       readonly property int pinnedHeight: pinnedCol.implicitHeight
       readonly property int drawerBlockHeight: root.hasDrawer ? expandIcon.implicitHeight + root.drawerExtent : 0
 
@@ -662,10 +743,12 @@ BarWidget {
           y: root.drawerExtent - root.revealExtent
           text: root.chevronGlyph
           iconComponent: root.chevronMark
-          textRotation: 90
+          textRotation: root.chevronRotation
           active: root.drawerNeedsAttention
           tooltipText: root.chevronTooltipText
           onPressed: function(button) { root.chevronPressed(button) }
+          Component.onCompleted: root.chevronAnchor = expandIcon
+          Component.onDestruction: if (root.chevronAnchor === expandIcon) root.chevronAnchor = null
         }
 
         Item {
@@ -681,15 +764,16 @@ BarWidget {
             y: root.drawerExtent - root.revealExtent
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: root.trayItemGap
+            opacity: root.revealProgress
             layer.enabled: true
 
             Repeater {
-              model: root.drawerItems
+              model: root.dropdownDrawer ? [] : root.drawerItems
               TrayItem { acceptInput: root.drawerAcceptsInput }
             }
 
             Repeater {
-              model: root.hostedDrawerIds
+              model: root.dropdownDrawer ? [] : root.hostedDrawerIds
               HostedWidget { acceptInput: root.drawerAcceptsInput }
             }
           }
@@ -939,8 +1023,14 @@ BarWidget {
                 model: root.chevronChoices
 
                 Button {
+                  id: chevronBtn
                   required property var modelData
-                  iconText: modelData.glyph
+                  readonly property string shapeKind: modelData.shape || ""
+                  readonly property color markColor: selected
+                    ? Style.selectedStateColor(root.foreground, Color.accent)
+                    : root.foreground
+
+                  iconText: shapeKind !== "" ? "\u00a0" : modelData.glyph
                   selected: root.chevronId === modelData.value
                   bordered: true
                   tooltipText: modelData.label
@@ -948,12 +1038,61 @@ BarWidget {
                   fontFamily: root.fontFamily
                   iconSize: Style.font.icon
                   onClicked: root.persistChevron(modelData.value)
+
+                  Shape {
+                    id: pickerDot
+                    visible: chevronBtn.shapeKind === "dot"
+                    anchors.centerIn: parent
+                    width: Math.max(4, Math.round(Style.font.icon * 0.45))
+                    height: width
+                    preferredRendererType: Shape.CurveRenderer
+
+                    ShapePath {
+                      fillColor: chevronBtn.markColor
+                      strokeColor: "transparent"
+                      strokeWidth: 0
+                      PathAngleArc { centerX: pickerDot.width / 2; centerY: pickerDot.height / 2; radiusX: pickerDot.width / 2; radiusY: pickerDot.height / 2; sweepAngle: 360 }
+                    }
+                  }
+
+                  Shape {
+                    id: pickerCaret
+                    visible: chevronBtn.shapeKind === "caret"
+                    anchors.centerIn: parent
+                    width: Math.max(4, Math.round(Style.font.icon * 0.5))
+                    height: Math.max(6, Math.round(Style.font.icon * 0.85))
+                    preferredRendererType: Shape.CurveRenderer
+
+                    ShapePath {
+                      fillColor: chevronBtn.markColor
+                      strokeColor: "transparent"
+                      strokeWidth: 0
+                      startX: pickerCaret.width
+                      startY: 0
+                      PathLine { x: 0; y: pickerCaret.height / 2 }
+                      PathLine { x: pickerCaret.width; y: pickerCaret.height }
+                      PathLine { x: pickerCaret.width; y: 0 }
+                    }
+                  }
                 }
               }
             }
           }
 
           Toggle {
+            width: parent.width
+            label: "Open as dropdown"
+            description: root.dropdownDrawer
+              ? "Click the chevron for a minimal dropdown. Right-click it to manage."
+              : "Drawer slides open on the bar next to the chevron."
+            checked: root.dropdownDrawer
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            onClicked: root.persistDropdownDrawer(!root.dropdownDrawer)
+          }
+
+          Toggle {
+            visible: !root.dropdownDrawer
             width: parent.width
             label: "Expand on hover"
             description: root.expandOnHover
@@ -963,6 +1102,18 @@ BarWidget {
             foreground: root.foreground
             fontFamily: root.fontFamily
             onClicked: root.persistExpandOnHover(!root.expandOnHover)
+          }
+
+          Toggle {
+            width: parent.width
+            label: "Monochrome app icons"
+            description: root.monochromeIcons
+              ? "App icons match the bar in monochrome."
+              : "App icons keep their original colors."
+            checked: root.monochromeIcons
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            onClicked: root.persistMonochromeIcons(!root.monochromeIcons)
           }
 
           Text {
@@ -1028,13 +1179,12 @@ BarWidget {
       anchors.fill: parent
       spacing: 0
 
-      // Header for a drilled-into submenu: names where we are and walks back
-      // out. Pinned above the Flickable rather than scrolling with the rows,
-      // so the way back stays reachable in a submenu taller than the card.
-      // Only present below the root level, so the root menu is unchanged.
+      // Header for a drilled-into submenu or a menu opened from the dropdown:
+      // names where we are and walks back out. Pinned above the Flickable so
+      // the way back stays reachable in a menu taller than the card.
       Column {
         id: menuHeader
-        visible: root.submenuDepth > 0
+        visible: root.submenuDepth > 0 || root.trayMenuFromDropdown
         width: trayMenuLayout.width
         spacing: 0
 
@@ -1066,7 +1216,9 @@ BarWidget {
             anchors.leftMargin: Style.space(28)
             anchors.right: parent.right
             anchors.rightMargin: Style.space(10)
-            text: root.currentTitle
+            text: root.submenuDepth > 0
+              ? root.currentTitle
+              : (root.activeTrayItem ? TrayModel.itemDisplayName(root.activeTrayItem) : "Back")
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -1080,10 +1232,9 @@ BarWidget {
             cursorShape: Qt.PointingHandCursor
             onClicked: {
               if (root.menuLevelSettling) return
-              // Reset before the model swap so the parent level shows from
-              // the top (same ordering as the row delegate below).
               trayMenuFlick.contentY = 0
-              root.leaveSubmenu()
+              if (root.submenuDepth > 0) root.leaveSubmenu()
+              else root.returnToDropdown()
             }
           }
         }
@@ -1239,6 +1390,381 @@ BarWidget {
               }
             }
           }
+        }
+      }
+    }
+  }
+
+  function widgetTitleFor(id) {
+    var key = String(id || "")
+    for (var i = 0; i < widgetCatalog.length; i++) {
+      if (widgetCatalog[i] && widgetCatalog[i].id === key && widgetCatalog[i].title) {
+        return String(widgetCatalog[i].title)
+      }
+    }
+    return key
+  }
+
+  function dropdownHostFor(id, _gen) {
+    var key = String(id || "")
+    if (!key) return null
+    for (var i = 0; i < dropdownHostedRepeater.count; i++) {
+      var item = dropdownHostedRepeater.itemAt(i)
+      if (item && item.widgetId === key) return item
+    }
+    return null
+  }
+
+  // Hosted widgets in dropdown mode stay mounted in the bar window at 0x0 with
+  // input disabled so their panels anchor cleanly to Tinytray's bar coordinates
+  // and IPC keeps working without intercepting clicks on the chevron.
+  Item {
+    id: dropdownHostedHost
+    width: 0
+    height: 0
+    opacity: 0
+    enabled: false
+    clip: true
+    Repeater {
+      id: dropdownHostedRepeater
+      property int generation: 0
+      model: root.dropdownDrawer ? root.hostedDrawerIds : []
+      onItemAdded: generation += 1
+      onItemRemoved: generation += 1
+      HostedWidget { acceptInput: false }
+    }
+  }
+
+  PopupCard {
+    id: dropdownPopup
+    anchorItem: root.chevronAnchor || root
+    owner: root
+    bar: root.bar
+    open: root.dropdownOpen
+    onOpenChanged: if (open && dropdownFlick) dropdownFlick.contentY = 0
+    padding: Style.space(8)
+    borderColor: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.45)
+    readonly property real horizontalContentInset: padding * 2 + Border.left(borderSpec) + Border.right(borderSpec)
+    contentWidth: dropdownPopup.fittedContentWidth(
+      Math.max(Style.space(220), dropdownHostedRow.implicitWidth + horizontalContentInset)
+    )
+    contentHeight: dropdownPopup.fittedContentHeight(
+      dropdownHostedHeight + dropdownSepHeight + dropdownAppsHeight + dropdownEmptyHeight,
+      Style.space(420)
+    )
+
+    readonly property bool hasVisibleHosted: root.dropdownDrawer && dropdownHostedRow.implicitWidth > 0
+    readonly property int dropdownHostedHeight: hasVisibleHosted ? dropdownHostedWrap.implicitHeight : 0
+    readonly property int dropdownSepHeight: (hasVisibleHosted && root.drawerItems.length > 0) ? dropdownSep.implicitHeight : 0
+    readonly property int dropdownAppsHeight: root.drawerItems.length > 0 ? dropdownAppsColumn.implicitHeight : 0
+    readonly property int dropdownEmptyHeight: (!hasVisibleHosted && root.drawerItems.length === 0) ? dropdownEmptyText.implicitHeight : 0
+
+    Column {
+      id: dropdownLayout
+      anchors.fill: parent
+      spacing: 0
+
+      Item {
+        id: dropdownHostedWrap
+        visible: dropdownPopup.hasVisibleHosted
+        width: dropdownLayout.width
+        implicitHeight: dropdownPopup.hasVisibleHosted ? dropdownHostedRow.implicitHeight + Style.space(4) : 0
+
+        Row {
+          id: dropdownHostedRow
+          anchors.centerIn: parent
+          spacing: Style.space(4)
+
+          Repeater {
+            model: root.dropdownDrawer ? root.hostedDrawerIds : []
+            DropdownHostedButton {}
+          }
+        }
+      }
+
+      Item {
+        id: dropdownSep
+        visible: dropdownPopup.hasVisibleHosted && root.drawerItems.length > 0
+        width: dropdownLayout.width
+        implicitHeight: Style.space(11)
+
+        Rectangle {
+          anchors.left: parent.left
+          anchors.leftMargin: Style.space(10)
+          anchors.right: parent.right
+          anchors.rightMargin: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          height: 1
+          color: Color.popups.border
+          opacity: 0.45
+        }
+      }
+
+      Text {
+        id: dropdownEmptyText
+        visible: !dropdownPopup.hasVisibleHosted && root.drawerItems.length === 0
+        width: dropdownLayout.width
+        text: "Nothing in the drawer."
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        horizontalAlignment: Text.AlignHCenter
+        topPadding: Style.space(10)
+        bottomPadding: Style.space(10)
+      }
+
+      Flickable {
+        id: dropdownFlick
+        visible: root.drawerItems.length > 0
+        width: dropdownLayout.width
+        height: Math.max(0, dropdownLayout.height - dropdownPopup.dropdownHostedHeight - dropdownPopup.dropdownSepHeight)
+        contentWidth: width
+        contentHeight: dropdownAppsColumn.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        interactive: contentHeight > height
+
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+        Column {
+          id: dropdownAppsColumn
+          width: dropdownFlick.width
+          spacing: 0
+
+          Repeater {
+            model: root.dropdownDrawer ? root.drawerItems : []
+            DropdownAppRow {
+              width: dropdownAppsColumn.width
+            }
+          }
+        }
+      }
+    }
+  }
+
+  component DropdownHostedButton: Item {
+    id: hostedBtnRoot
+
+    required property var modelData
+    required property int index
+
+    readonly property var host: root.dropdownHostFor(modelData, dropdownHostedRepeater.generation)
+    readonly property var btn: host ? host.primaryButton : null
+    readonly property string widgetTitle: root.widgetTitleFor(modelData)
+    readonly property bool hostHidden: (host && host.loadedItem && host.loadedItem.visible === false)
+      || (btn && btn.visible === false)
+    readonly property bool hasCustomIcon: !!(btn && btn.iconComponent)
+    readonly property bool isGlyphButton: !!(btn && btn.text !== "" && (("iconComponent" in btn) || btn.iconLabel))
+    readonly property string btnLabelText: btn && "labelText" in btn ? String(btn.labelText || "") : ""
+    readonly property color iconColor: btn && btn.active && btn.useActiveColor ? btn.activeColor : root.foreground
+    readonly property string tipText: btn && btn.tooltipText ? String(btn.tooltipText) : widgetTitle
+
+    visible: !hostHidden
+    implicitWidth: !hostHidden ? Math.max(Style.space(30), contentRow.implicitWidth + Style.space(12)) : 0
+    implicitHeight: !hostHidden ? Style.space(30) : 0
+    width: implicitWidth
+    height: implicitHeight
+    opacity: btn && btn.dimmed ? 0.45 : 1
+
+    property real pressScale: btnMouse.pressed ? 0.92 : 1
+    Behavior on pressScale {
+      NumberAnimation {
+        duration: Style.duration(160)
+        easing.type: Easing.Bezier
+        easing.bezierCurve: Style.easeOut
+      }
+    }
+
+    Rectangle {
+      anchors.fill: parent
+      radius: Math.max(2, Style.cornerRadius)
+      color: btnMouse.pressed
+        ? Style.pressedFillFor(root.foreground, root.foreground)
+        : (btnMouse.containsMouse ? Style.hoverFillFor(root.foreground, root.foreground) : "transparent")
+    }
+
+    Row {
+      id: contentRow
+      anchors.centerIn: parent
+      spacing: Style.space(4)
+      scale: hostedBtnRoot.pressScale
+
+      Text {
+        visible: hostedBtnRoot.btnLabelText !== ""
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: hostedBtnRoot.btnLabelText
+        color: hostedBtnRoot.iconColor
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+
+      Item {
+        visible: hostedBtnRoot.hasCustomIcon || hostedBtnRoot.isGlyphButton
+        width: Style.bar.iconCanvas
+        height: Style.bar.iconCanvas
+        anchors.verticalCenter: parent.verticalCenter
+
+        BarIconContent {
+          anchors.fill: parent
+          visible: hostedBtnRoot.hasCustomIcon
+          sourceComponent: hostedBtnRoot.btn ? hostedBtnRoot.btn.iconComponent : null
+          sourceSize: Style.bar.iconCanvas
+        }
+
+        OpticalGlyph {
+          anchors.fill: parent
+          visible: !hostedBtnRoot.hasCustomIcon && hostedBtnRoot.isGlyphButton
+          text: hostedBtnRoot.btn ? String(hostedBtnRoot.btn.text || "") : ""
+          fontFamily: root.fontFamily
+          fontSize: Style.bar.iconFont
+          paintedSize: Style.bar.iconSize
+          color: hostedBtnRoot.iconColor
+        }
+      }
+
+      Text {
+        visible: !hostedBtnRoot.hasCustomIcon && !hostedBtnRoot.isGlyphButton
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: hostedBtnRoot.btn && hostedBtnRoot.btn.text ? String(hostedBtnRoot.btn.text) : hostedBtnRoot.widgetTitle
+        color: hostedBtnRoot.iconColor
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+    }
+
+    MouseArea {
+      id: btnMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+      cursorShape: Qt.PointingHandCursor
+      onClicked: function(mouse) {
+        if (hostedBtnRoot.host) hostedBtnRoot.host.activateProxy(mouse.button)
+      }
+      onWheel: function(wheel) {
+        if (hostedBtnRoot.btn && hostedBtnRoot.btn.wheelMoved) {
+          hostedBtnRoot.btn.wheelMoved(wheel.angleDelta.y)
+        }
+      }
+    }
+
+    PanelToolTip {
+      visible: btnMouse.containsMouse && hostedBtnRoot.tipText !== ""
+      text: hostedBtnRoot.tipText
+      fontFamily: root.fontFamily
+    }
+  }
+
+  component DropdownAppRow: Item {
+    id: dropAppRow
+
+    required property var modelData
+    required property int index
+
+    readonly property bool hasIcon: String(modelData.icon || "") !== ""
+    readonly property bool hasMenu: !!modelData.menu
+    readonly property bool needsAttention: modelData.status === Status.NeedsAttention
+
+    implicitHeight: Style.space(30)
+
+    Rectangle {
+      anchors.fill: parent
+      radius: Math.max(2, Style.cornerRadius)
+      color: (rowHit.containsMouse || menuHit.containsMouse)
+        ? Style.hoverFillFor(root.foreground, root.foreground)
+        : "transparent"
+    }
+
+    Item {
+      id: dropAppIconWrap
+      visible: dropAppRow.hasIcon
+      anchors.verticalCenter: parent.verticalCenter
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(8)
+      width: Style.space(16)
+      height: Style.space(16)
+
+      TrayIcon {
+        anchors.fill: parent
+        icon: dropAppRow.modelData.icon
+      }
+
+      Rectangle {
+        visible: dropAppRow.needsAttention
+        width: Style.space(4)
+        height: width
+        radius: width / 2
+        color: root.bar ? root.bar.urgent : Color.urgent
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.rightMargin: -Style.space(1)
+        anchors.topMargin: -Style.space(1)
+      }
+    }
+
+    Text {
+      anchors.verticalCenter: parent.verticalCenter
+      anchors.left: parent.left
+      anchors.leftMargin: dropAppRow.hasIcon ? Style.space(32) : Style.space(10)
+      anchors.right: dropMenuGlyph.visible ? dropMenuGlyph.left : parent.right
+      anchors.rightMargin: Style.space(8)
+      textFormat: Text.PlainText
+      text: TrayModel.itemDisplayName(dropAppRow.modelData)
+      color: dropAppRow.needsAttention ? (root.bar ? root.bar.urgent : Color.urgent) : root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      elide: Text.ElideRight
+    }
+
+    MouseArea {
+      id: rowHit
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.left: parent.left
+      anchors.right: dropMenuGlyph.visible ? dropMenuGlyph.left : parent.right
+      hoverEnabled: true
+      acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+      cursorShape: Qt.PointingHandCursor
+      onClicked: function(mouse) {
+        var action = TrayModel.dropdownAppClickAction(mouse.button, !!dropAppRow.modelData.onlyMenu)
+        if (action === "menu") {
+          root.openTrayMenuFromDropdown(dropAppRow.modelData, dropAppRow, mouse)
+        } else if (action === "secondary") {
+          dropAppRow.modelData.secondaryActivate()
+          root.close()
+        } else if (action === "activate") {
+          dropAppRow.modelData.activate()
+          root.close()
+        }
+      }
+    }
+
+    Item {
+      id: dropMenuGlyph
+      visible: dropAppRow.hasMenu
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.right: parent.right
+      width: Style.space(26)
+
+      Text {
+        anchors.centerIn: parent
+        text: "\u203a"
+        color: menuHit.containsMouse ? root.foreground : root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+
+      MouseArea {
+        id: menuHit
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: function(mouse) {
+          root.openTrayMenuFromDropdown(dropAppRow.modelData, dropAppRow, mouse)
         }
       }
     }
@@ -1472,13 +1998,13 @@ BarWidget {
     }
   }
 
-  // Renders a tray icon, recoloring symbolic icons to the bar foreground so
-  // they stay visible on any theme (a raw symbolic icon keeps its baked-in
-  // fill and disappears against a matching background).
+  // Renders a tray icon, recoloring symbolic icons to the bar foreground and
+  // optionally desaturating full-color icons when monochrome mode is on.
   component TrayIcon: Item {
     id: trayIconRoot
     required property var icon
     readonly property bool symbolic: root.iconIsSymbolic(icon)
+    readonly property string effectMode: TrayModel.iconEffectMode(symbolic, root.monochromeIcons)
 
     Image {
       id: trayIconImage
@@ -1490,16 +2016,17 @@ BarWidget {
       sourceSize.height: Math.round(Math.min(width, height) * Screen.devicePixelRatio)
       source: root.trayIconSource(trayIconRoot.icon)
       // Kept as a hidden layer so the effect can sample it as a texture.
-      visible: !trayIconRoot.symbolic
-      layer.enabled: trayIconRoot.symbolic
+      visible: trayIconRoot.effectMode === "none"
+      layer.enabled: trayIconRoot.effectMode !== "none"
     }
 
     MultiEffect {
       anchors.fill: trayIconImage
       source: trayIconImage
-      visible: trayIconRoot.symbolic
-      colorization: 1.0
+      visible: trayIconRoot.effectMode !== "none"
+      colorization: trayIconRoot.effectMode === "tint" ? 1.0 : 0.0
       colorizationColor: root.foreground
+      saturation: trayIconRoot.effectMode === "desaturate" ? -1.0 : 0.0
     }
   }
 
@@ -1514,17 +2041,15 @@ BarWidget {
     required property int index
     property bool acceptInput: true
     property int clickableSyncTries: 0
+    property var primaryButton: null
 
+    readonly property Item loadedItem: extraLoader.item
     readonly property string widgetId: String(modelData || "")
     readonly property var barInstance: root.bar
     readonly property string widgetUrl: TrayModel.hostedWidgetUrl(root.omarchyPath, widgetId, root.widgetCatalog)
 
-    implicitWidth: extraLoader.item && extraLoader.item.visible !== false
-      ? extraLoader.item.implicitWidth
-      : (widgetUrl !== "" ? root.trayItemExtent : 0)
-    implicitHeight: extraLoader.item && extraLoader.item.visible !== false
-      ? extraLoader.item.implicitHeight
-      : (widgetUrl !== "" ? root.trayItemExtent : 0)
+    implicitWidth: TrayModel.hostedWidgetExtent(extraLoader.item, widgetUrl !== "", root.trayItemExtent, "width")
+    implicitHeight: TrayModel.hostedWidgetExtent(extraLoader.item, widgetUrl !== "", root.trayItemExtent, "height")
     width: implicitWidth
     height: implicitHeight
 
@@ -1547,6 +2072,7 @@ BarWidget {
     }
 
     function syncClickable() {
+      hostedRoot.primaryButton = TrayModel.firstDescendantClickable(extraLoader.item)
       var n = TrayModel.setDescendantClickable(extraLoader.item, hostedRoot.acceptInput)
       if (n > 0) {
         hostedRoot.clickableSyncTries = 0
@@ -1558,6 +2084,18 @@ BarWidget {
       }
       hostedRoot.clickableSyncTries += 1
       Qt.callLater(hostedRoot.syncClickable)
+    }
+
+    function activateProxy(button) {
+      var target = primaryButton || TrayModel.firstDescendantClickable(extraLoader.item)
+      if (target && typeof target.triggerPress === "function") {
+        target.triggerPress(button)
+        return
+      }
+      var item = extraLoader.item
+      if (!item) return
+      if (typeof item.toggle === "function") item.toggle()
+      else if (typeof item.open === "function") item.open()
     }
 
     onBarInstanceChanged: injectProps()
@@ -1581,19 +2119,44 @@ BarWidget {
     required property var modelData
     property bool acceptInput: true
 
+    readonly property bool needsAttention: modelData && modelData.status === Status.NeedsAttention
+
     visible: modelData.status !== Status.Passive
     implicitWidth: visible ? root.trayItemExtent : 0
     implicitHeight: visible ? root.trayItemExtent : 0
+
+    property real pressScale: mouseArea.pressed ? 0.9 : 1
+    Behavior on pressScale {
+      NumberAnimation {
+        duration: Style.duration(160)
+        easing.type: Easing.Bezier
+        easing.bezierCurve: Style.easeOut
+      }
+    }
 
     function displayMenu(mouse) {
       root.openTrayMenu(trayItemRoot.modelData, trayItemRoot, mouse)
     }
 
     TrayIcon {
+      id: trayItemIcon
       anchors.centerIn: parent
       width: Style.space(12)
       height: Style.space(12)
+      scale: trayItemRoot.pressScale
       icon: trayItemRoot.modelData.icon
+    }
+
+    Rectangle {
+      visible: trayItemRoot.needsAttention
+      width: Style.space(4)
+      height: width
+      radius: width / 2
+      color: root.bar ? root.bar.urgent : Color.urgent
+      anchors.right: trayItemIcon.right
+      anchors.top: trayItemIcon.top
+      anchors.rightMargin: -Style.space(2)
+      anchors.topMargin: -Style.space(2)
     }
 
     MouseArea {

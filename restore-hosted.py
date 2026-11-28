@@ -9,7 +9,15 @@ import time
 from pathlib import Path
 
 DEFAULT_HOSTED = ["omarchy.bluetooth", "omarchy.network", "omarchy.monitor"]
-TINYTRAY_KEYS = ("extraWidgets", "chevron", "expandOnHover", "hidden", "pinned")
+TINYTRAY_KEYS = (
+    "extraWidgets",
+    "chevron",
+    "expandOnHover",
+    "monochromeIcons",
+    "dropdownDrawer",
+    "hidden",
+    "pinned",
+)
 TRAY_ID = "vincentritter.tinytray"
 STOCK_TRAY = "omarchy.tray"
 HELPER_NAME = "tinytray-restore"
