@@ -39,6 +39,7 @@ BarWidget {
   readonly property bool expandOnHover: TrayModel.expandOnHoverFromSettings(settings)
   readonly property bool monochromeIcons: TrayModel.monochromeIconsFromSettings(settings)
   readonly property bool dropdownDrawer: TrayModel.dropdownDrawerFromSettings(settings)
+  readonly property bool showAttention: TrayModel.showAttentionFromSettings(settings)
   readonly property var defaultExtraWidgets: TrayModel.defaultExtraWidgetIds()
   property var extraWidgetOverride: null
   readonly property var extraWidgetIds: extraWidgetOverride !== null
@@ -82,9 +83,10 @@ BarWidget {
     TrayModel.attentionNames(drawerItems, Status.NeedsAttention),
     hostedAttentionNames
   )
-  readonly property bool drawerNeedsAttention: attentionNames.length > 0
+  readonly property bool drawerNeedsAttention: showAttention && attentionNames.length > 0
   readonly property string chevronTooltipText: TrayModel.chevronTooltip(
-    TrayModel.chevronBaseTooltip(expandOnHover, dropdownDrawer), attentionNames)
+    TrayModel.chevronBaseTooltip(expandOnHover, dropdownDrawer),
+    showAttention ? attentionNames : [])
   readonly property var allItems: bucket("all")
   readonly property var manageItems: allItems
   readonly property bool hasDrawer: allItems.length > 0 || hostedWidgetIds.length > 0
@@ -303,6 +305,10 @@ BarWidget {
 
   function persistMonochromeIcons(on) {
     persistTrayState(pinnedIds.slice(), hiddenIds.slice(), extraWidgetIds, { monochromeIcons: !!on })
+  }
+
+  function persistShowAttention(on) {
+    persistTrayState(pinnedIds.slice(), hiddenIds.slice(), extraWidgetIds, { showAttention: !!on })
   }
 
   function persistDropdownDrawer(on) {
@@ -1143,6 +1149,18 @@ BarWidget {
             onClicked: root.persistMonochromeIcons(!root.monochromeIcons)
           }
 
+          Toggle {
+            width: parent.width
+            label: "Highlight notifications"
+            description: root.showAttention
+              ? "The chevron turns urgent and dropdown widgets show badges when drawer items need attention."
+              : "The chevron stays neutral and hides dropdown badges."
+            checked: root.showAttention
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            onClicked: root.persistShowAttention(!root.showAttention)
+          }
+
           Text {
             width: parent.width
             text: "A widget in the tray leaves this side of the bar. Pin keeps an app icon visible. Hide takes it off until you bring it back."
@@ -1808,7 +1826,7 @@ BarWidget {
 
     Rectangle {
       id: countBadge
-      visible: hostedBtnRoot.badgeText !== ""
+      visible: root.showAttention && hostedBtnRoot.badgeText !== ""
       anchors.top: parent.top
       anchors.right: parent.right
       anchors.topMargin: Style.space(1)
@@ -1835,7 +1853,7 @@ BarWidget {
     }
 
     Rectangle {
-      visible: hostedBtnRoot.needsAttention && hostedBtnRoot.badgeText === ""
+      visible: root.showAttention && hostedBtnRoot.needsAttention && hostedBtnRoot.badgeText === ""
       width: Style.space(4)
       height: width
       radius: width / 2

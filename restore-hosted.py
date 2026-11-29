@@ -15,6 +15,7 @@ TINYTRAY_KEYS = (
     "expandOnHover",
     "monochromeIcons",
     "dropdownDrawer",
+    "showAttention",
     "hidden",
     "pinned",
 )

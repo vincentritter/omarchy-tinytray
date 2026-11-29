@@ -28,7 +28,7 @@ The menu lists widgets on this side of the bar, and installed widgets that are n
 
 LocalSend is left out. Its tray item has no state, its click does nothing, and it picks a new id every launch, so hiding it by hand would not stick. Dropbox’s native tray icon is hidden while the Omarchy Dropbox widget is on the bar or in the drawer, so you do not get two Dropbox marks.
 
-The gear opens settings, including which chevron to show. Turn on **Open as dropdown** to open hosted widgets and drawer apps in a minimal dropdown instead of sliding out on the bar. In bar-drawer mode, turn off **Expand on hover** if the drawer should stay shut until you click the chevron (right-click opens the menu, and moving the pointer away closes the drawer). Turn on **Monochrome app icons** to desaturate full-color app icons to match the bar.
+The gear opens settings, including which chevron to show. Turn on **Open as dropdown** to open hosted widgets and drawer apps in a minimal dropdown instead of sliding out on the bar. In bar-drawer mode, turn off **Expand on hover** if the drawer should stay shut until you click the chevron (right-click opens the menu, and moving the pointer away closes the drawer). Turn on **Monochrome app icons** to desaturate full-color app icons to match the bar. Turn off **Highlight notifications** to keep the chevron neutral and hide dropdown notification badges.
 
 ![Tinytray settings](screenshots/settings.png)
 

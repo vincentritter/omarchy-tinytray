@@ -416,6 +416,7 @@ test("restore strips Tinytray keys off omarchy.tray", () => {
       expandOnHover: false,
       monochromeIcons: true,
       dropdownDrawer: true,
+      showAttention: false,
       hidden: [],
       pinned: [],
       showPercentage: false
@@ -700,6 +701,15 @@ test("monochrome icons and dropdown drawer default off unless explicitly enabled
   assert.equal(TrayModel.dropdownDrawerFromSettings(null), false)
   assert.equal(TrayModel.dropdownDrawerFromSettings({ dropdownDrawer: "true" }), false)
   assert.equal(TrayModel.dropdownDrawerFromSettings({ dropdownDrawer: true }), true)
+})
+
+test("showAttention defaults on unless settings turn it off", () => {
+  assert.equal(TrayModel.showAttentionFromSettings({}), true)
+  assert.equal(TrayModel.showAttentionFromSettings(null), true)
+  assert.equal(TrayModel.showAttentionFromSettings({ expandOnHover: false }), true)
+  assert.equal(TrayModel.showAttentionFromSettings({ showAttention: true }), true)
+  assert.equal(TrayModel.showAttentionFromSettings({ showAttention: false }), false)
+  assert.equal(TrayModel.showAttentionFromSettings({ showAttention: "false" }), true)
 })
 
 test("iconEffectMode tints symbolic icons, desaturates monochrome color icons, and leaves color icons alone", () => {

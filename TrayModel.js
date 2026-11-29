@@ -377,6 +377,10 @@ function dropdownDrawerFromSettings(settings) {
   return !!(settings && settings.dropdownDrawer === true)
 }
 
+function showAttentionFromSettings(settings) {
+  return !(settings && settings.showAttention === false)
+}
+
 function iconEffectMode(symbolic, monochrome) {
   if (symbolic) return "tint"
   if (monochrome) return "desaturate"
@@ -593,6 +597,7 @@ if (typeof module !== "undefined") {
     expandOnHoverFromSettings: expandOnHoverFromSettings,
     monochromeIconsFromSettings: monochromeIconsFromSettings,
     dropdownDrawerFromSettings: dropdownDrawerFromSettings,
+    showAttentionFromSettings: showAttentionFromSettings,
     iconEffectMode: iconEffectMode,
     chevronOpenRotationDelta: chevronOpenRotationDelta,
     expandedAfterHover: expandedAfterHover,
