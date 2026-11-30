@@ -10,6 +10,8 @@ Stock Omarchy only draws tray apps. Bluetooth, Network, and Display are bar widg
 
 ![Tinytray drawer](screenshots/drawer.png)
 
+![Tinytray dropdown](screenshots/dropdown.png)
+
 ## Install
 
 ```bash
