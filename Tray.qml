@@ -6,6 +6,7 @@ import QtQuick.Effects
 import QtQuick.Shapes
 import Quickshell.Services.SystemTray
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "TrayModel.js" as TrayModel
 
@@ -23,7 +24,7 @@ BarWidget {
   property var activeTrayItem: null
   property var activeTrayAnchor: null
   property Item chevronAnchor: null
-  readonly property color foreground: bar ? bar.foreground : Color.foreground
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property var pinnedIds: settings.pinned instanceof Array ? settings.pinned : []
@@ -33,8 +34,8 @@ BarWidget {
   readonly property string chevronShape: TrayModel.chevronShape(chevronId)
   readonly property Component chevronMark: chevronShape === "dot" ? dotMark : (chevronShape === "caret" ? caretMark : null)
   readonly property color chevronColor: drawerNeedsAttention
-    ? (bar ? bar.urgent : Color.urgent)
-    : (bar ? bar.barForeground : Color.foreground)
+    ? (bar ? bar.urgent : Commons.Color.urgent)
+    : (bar ? bar.barForeground : Commons.Color.foreground)
   readonly property var chevronChoices: TrayModel.chevronOptions()
   readonly property bool expandOnHover: TrayModel.expandOnHoverFromSettings(settings)
   readonly property bool monochromeIcons: TrayModel.monochromeIconsFromSettings(settings)
@@ -1060,7 +1061,7 @@ BarWidget {
                   required property var modelData
                   readonly property string shapeKind: modelData.shape || ""
                   readonly property color markColor: selected
-                    ? Style.selectedStateColor(root.foreground, Color.accent)
+                    ? Style.selectedStateColor(root.foreground, Commons.Color.accent)
                     : root.foreground
 
                   iconText: shapeKind !== "" ? "\u00a0" : modelData.glyph
@@ -1261,6 +1262,7 @@ BarWidget {
             anchors.leftMargin: Style.space(28)
             anchors.right: parent.right
             anchors.rightMargin: Style.space(10)
+            textFormat: Text.PlainText
             text: root.submenuDepth > 0
               ? root.currentTitle
               : (root.activeTrayItem ? TrayModel.itemDisplayName(root.activeTrayItem) : "Back")
@@ -1295,7 +1297,7 @@ BarWidget {
             anchors.rightMargin: Style.space(10)
             anchors.verticalCenter: parent.verticalCenter
             height: 1
-            color: Color.popups.border
+            color: Commons.Color.popups.border
             opacity: 0.45
           }
         }
@@ -1349,7 +1351,7 @@ BarWidget {
                 anchors.rightMargin: Style.space(10)
                 anchors.verticalCenter: parent.verticalCenter
                 height: 1
-                color: Color.popups.border
+                color: Commons.Color.popups.border
                 opacity: 0.45
               }
 
@@ -1395,6 +1397,7 @@ BarWidget {
                 anchors.leftMargin: menuIcon.visible ? Style.space(46) : Style.space(28)
                 anchors.right: submenuGlyph.left
                 anchors.rightMargin: Style.space(8)
+                textFormat: Text.PlainText
                 text: menuRow.rowText
                 color: root.foreground
                 font.family: root.fontFamily
@@ -1603,7 +1606,7 @@ BarWidget {
           anchors.rightMargin: Style.space(10)
           anchors.verticalCenter: parent.verticalCenter
           height: 1
-          color: Color.popups.border
+          color: Commons.Color.popups.border
           opacity: 0.45
         }
       }
@@ -1707,8 +1710,8 @@ BarWidget {
         + Border.left(borderSpec) + Border.right(borderSpec)
       implicitHeight: dropdownTooltipLabel.implicitHeight + Style.spacing.controlPaddingY * 2
         + Border.top(borderSpec) + Border.bottom(borderSpec)
-      color: Color.tooltip.background
-      borderSpec: Border.surfaceSpec("tooltip", "border", Color.tooltip.border, Math.max(1, Style.normalBorderWidth))
+      color: Commons.Color.tooltip.background
+      borderSpec: Border.surfaceSpec("tooltip", "border", Commons.Color.tooltip.border, Math.max(1, Style.normalBorderWidth))
       radius: Style.cornerRadius
 
       Text {
@@ -1716,7 +1719,7 @@ BarWidget {
         textFormat: Text.PlainText
         anchors.centerIn: parent
         text: root.dropdownTooltipText
-        color: Color.tooltip.text
+        color: Commons.Color.tooltip.text
         font.family: root.fontFamily
         font.pixelSize: Style.font.bodySmall
         horizontalAlignment: Text.AlignHCenter
@@ -1744,10 +1747,10 @@ BarWidget {
     readonly property int attentionCount: host ? host.attentionCount : 0
     readonly property bool needsAttention: !!(host && host.needsAttention)
     readonly property string badgeText: TrayModel.attentionBadgeText(attentionCount)
-    readonly property color urgentColor: root.bar ? root.bar.urgent : Color.urgent
+    readonly property color urgentColor: root.bar ? root.bar.urgent : Commons.Color.urgent
     readonly property color badgeTextColor: (root.bar && "background" in root.bar && root.bar.background)
       ? root.bar.background
-      : ("background" in Color && Color.background ? Color.background : Color.tooltip.background)
+      : ("background" in Commons.Color && Commons.Color.background ? Commons.Color.background : Commons.Color.tooltip.background)
 
     visible: !hostHidden
     implicitWidth: !hostHidden ? Math.max(Style.space(30), contentRow.implicitWidth + Style.space(12)) : 0
@@ -1929,7 +1932,7 @@ BarWidget {
         width: Style.space(4)
         height: width
         radius: width / 2
-        color: root.bar ? root.bar.urgent : Color.urgent
+        color: root.bar ? root.bar.urgent : Commons.Color.urgent
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.rightMargin: -Style.space(1)
@@ -1945,7 +1948,7 @@ BarWidget {
       anchors.rightMargin: Style.space(8)
       textFormat: Text.PlainText
       text: TrayModel.itemDisplayName(dropAppRow.modelData)
-      color: dropAppRow.needsAttention ? (root.bar ? root.bar.urgent : Color.urgent) : root.foreground
+      color: dropAppRow.needsAttention ? (root.bar ? root.bar.urgent : Commons.Color.urgent) : root.foreground
       font.family: root.fontFamily
       font.pixelSize: Style.font.bodySmall
       elide: Text.ElideRight
@@ -2196,7 +2199,7 @@ BarWidget {
           width: parent.width
           textFormat: Text.PlainText
           text: TrayModel.appStatusText(appRow.isPinned, appRow.isHidden)
-          color: appRow.isPinned && !appRow.isHidden ? Color.accent : root.dim
+          color: appRow.isPinned && !appRow.isHidden ? Commons.Color.accent : root.dim
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
           elide: Text.ElideRight
@@ -2419,7 +2422,7 @@ BarWidget {
       width: Style.space(4)
       height: width
       radius: width / 2
-      color: root.bar ? root.bar.urgent : Color.urgent
+      color: root.bar ? root.bar.urgent : Commons.Color.urgent
       anchors.right: trayItemIcon.right
       anchors.top: trayItemIcon.top
       anchors.rightMargin: -Style.space(2)
